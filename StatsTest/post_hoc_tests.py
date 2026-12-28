@@ -60,7 +60,16 @@ def dunnett_test(
         index = 24
     else:
         index = 25
-    col = k - 2 if k < 20 else 19
+    col = min(k - 2, 19)
+    t = _dunnett_critical_values(alpha)[index, col]
+    a = t * se
+    group_diffs = np.abs(np.mean(args, axis=1) - np.mean(control)) > a  # type: ignore[call-overload]
+    return np.array(group_diffs)
+
+
+def _dunnett_critical_values(alpha: float) -> np.ndarray:
+    # Two-sided values, with one column per treatment (excluding the control).
+    # https://miwastat.github.io/stat-tables/dunnett/dunnett2_tbl.html
     q_01 = [
         [
             63.657,
@@ -69,11 +78,12 @@ def dunnett_test(
             109.360,
             116.153,
             121.535,
+            125.967,
             129.720,
             132.966,
-            135.358,
+            135.818,
             138.358,
-            140.6454,
+            140.645,
             142.721,
             144.621,
             146.371,
@@ -81,7 +91,7 @@ def dunnett_test(
             149.499,
             150.908,
             152.231,
-            153.76,
+            153.476,
         ],
         [
             9.925,
@@ -166,7 +176,7 @@ def dunnett_test(
             6.236,
             6.289,
             6.339,
-            6.286,
+            6.386,
             6.429,
             6.470,
             6.509,
@@ -212,7 +222,7 @@ def dunnett_test(
             5.227,
             5.262,
             5.295,
-            5.236,
+            5.326,
             5.355,
         ],
         [
@@ -568,6 +578,28 @@ def dunnett_test(
             3.592,
         ],
         [
+            2.639,
+            2.871,
+            3.001,
+            3.090,
+            3.157,
+            3.211,
+            3.256,
+            3.295,
+            3.328,
+            3.358,
+            3.385,
+            3.409,
+            3.431,
+            3.452,
+            3.471,
+            3.488,
+            3.504,
+            3.520,
+            3.534,
+            3.548,
+        ],
+        [
             2.617,
             2.845,
             2.972,
@@ -617,6 +649,7 @@ def dunnett_test(
         [
             12.706,
             17.369,
+            20.034,
             21.850,
             23.209,
             24.285,
@@ -646,7 +679,7 @@ def dunnett_test(
             7.540,
             7.707,
             7.853,
-            7.895,
+            7.985,
             8.103,
             8.211,
             8.310,
@@ -787,7 +820,7 @@ def dunnett_test(
             3.693,
             3.718,
             3.741,
-            3.783,
+            3.763,
         ],
         [
             2.262,
@@ -983,7 +1016,7 @@ def dunnett_test(
             3.176,
             3.199,
             3.219,
-            3.329,
+            3.239,
             3.257,
             3.274,
         ],
@@ -1410,7 +1443,7 @@ def dunnett_test(
         ],
         [
             1.796,
-            2.216,
+            2.126,
             2.308,
             2.433,
             2.527,
@@ -1713,7 +1746,7 @@ def dunnett_test(
             2.634,
             2.652,
             2.668,
-            2.864,
+            2.684,
             2.698,
         ],
         [
@@ -1762,16 +1795,10 @@ def dunnett_test(
         ],
     ]
     if alpha == 0.01:
-        t = np.array(q_01, dtype=object)[index][col]
-    elif alpha == 0.05:
-        t = np.array(q_05, dtype=object)[index][col]
-    elif alpha == 0.1:
-        t = np.array(q_10, dtype=object)[index][col]
-    else:
-        raise NotImplementedError("alpha must be one of `0.01`, `0.05` or `0.1`")
-    a = t * se
-    group_diffs = np.abs(np.mean(args, axis=1) - np.mean(control)) > a  # type: ignore[call-overload]
-    return np.array(group_diffs)
+        return np.asarray(q_01)
+    if alpha == 0.05:
+        return np.asarray(q_05)
+    return np.asarray(q_10)
 
 
 def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.ndarray) -> list[tuple[float, ...]]:
@@ -1821,11 +1848,37 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
         col = (k // 2) + 8
     else:
         col = (k // 10) + 24
+    critical_values = _duncan_critical_values(alpha)[index]
+    args_arr = np.array(args)
+    mean_data = np.mean(args_arr, axis=1)
+    grand_mean = np.mean(args_arr)
+    ssb = np.sum(len_data * np.power(mean_data - grand_mean, 2))
+    sst = np.sum(np.power(args_arr - grand_mean, 2))
+    msw = (sst - ssb) / df
+    se = sqrt(msw * 2 / n)
+    all_sig_diffs = []
+    for idx, val in enumerate(big_to_small):
+        other_vals = small_to_big[: -(idx + 1)]
+        val_rank = rank[-(idx + 1)]
+        other_val_rank = rank[: -(idx + 1)]
+        if len(other_vals) == 0:
+            break
+        q = critical_values[np.arange(col - idx + 1)]
+        r = se * q
+        combinations = [(val_rank, o_val_rank) for o_val_rank in other_val_rank]
+        diffs = val - other_vals
+        all_sig_diffs.append(np.array(combinations)[diffs > r])
+    return list(chain(*all_sig_diffs))
+
+
+def _duncan_critical_values(alpha: float) -> np.ndarray:
+    # Columns cover ranges 2 to 20, 22 to 40 by twos, and 50 to 100 by tens.
+    # https://miwastat.github.io/stat-tables/duncan/dncn_tbl.html
     q_10 = [
         np.repeat(8.929, 35),
         np.repeat(4.130, 35),
-        np.repeat(3.328, 35),
-        np.repeat(3.015, 35),
+        np.append([3.328], np.repeat(3.330, 34)),
+        np.append([3.015, 3.074], np.repeat(3.081, 33)),
         np.append([2.850, 2.934, 2.964], np.repeat(2.970, 32)),
         np.append([2.748, 2.846, 2.890, 2.908], np.repeat(2.911, 31)),
         np.append([2.680, 2.785, 2.838, 2.864, 2.876], np.repeat(2.878, 30)),
@@ -2004,7 +2057,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
                 2.866,
                 2.873,
                 2.878,
-                2.833,
+                2.883,
                 2.887,
                 2.890,
                 2.894,
@@ -2122,7 +2175,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
         np.append([3.927, 4.013], np.repeat(4.033, 33)),
         np.append([3.635, 3.749, 3.797], np.repeat(3.814, 32)),
         np.append([3.461, 3.587, 3.649, 3.680, 3.694], np.repeat(3.697, 30)),
-        np.append([3.344, 3.477, 3.548, 3.558, 3.611, 3.622], np.repeat(3.626, 29)),
+        np.append([3.344, 3.477, 3.548, 3.588, 3.611, 3.622], np.repeat(3.626, 29)),
         np.append([3.261, 3.399, 3.475, 3.521, 3.549, 3.566, 3.575], np.repeat(3.579, 28)),
         np.append(
             [3.199, 3.339, 3.420, 3.470, 3.502, 3.523, 3.536, 3.544],
@@ -2163,7 +2216,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
                 3.496,
                 3.498,
             ],
-            np.repeat(3.498, 24),
+            np.repeat(3.498, 23),
         ),
         np.append(
             [
@@ -2180,7 +2233,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
                 3.484,
                 3.488,
             ],
-            np.repeat(3.490, 24),
+            np.repeat(3.490, 23),
         ),
         np.append(
             [
@@ -2198,7 +2251,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
                 3.479,
                 3.482,
             ],
-            np.repeat(3.484, 23),
+            np.repeat(3.484, 22),
         ),
         np.append(
             [
@@ -2218,12 +2271,12 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
                 3.478,
                 3.480,
             ],
-            np.repeat(3.481, 21),
+            np.repeat(3.481, 20),
         ),
         np.append(
             [
                 2.998,
-                3.114,
+                3.144,
                 3.235,
                 3.298,
                 3.343,
@@ -2238,7 +2291,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
                 3.473,
                 3.477,
             ],
-            np.repeat(3.478, 21),
+            np.repeat(3.478, 20),
         ),
         np.append(
             [
@@ -2259,7 +2312,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
                 3.473,
                 3.475,
             ],
-            np.repeat(3.476, 20),
+            np.repeat(3.476, 19),
         ),
         np.append(
             [
@@ -2272,7 +2325,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
                 3.383,
                 3.405,
                 3.421,
-                3.425,
+                3.435,
                 3.445,
                 3.454,
                 3.460,
@@ -2280,7 +2333,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
                 3.470,
                 3.472,
             ],
-            np.repeat(3.474, 20),
+            np.repeat(3.474, 19),
         ),
         np.append(
             [
@@ -2303,7 +2356,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
                 3.472,
                 3.473,
             ],
-            np.repeat(3.474, 18),
+            np.repeat(3.474, 17),
         ),
         np.append(
             [
@@ -2345,7 +2398,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
                 3.418,
                 3.430,
                 3.439,
-                3.477,
+                3.447,
                 3.454,
                 3.460,
                 3.466,
@@ -2418,7 +2471,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
                 3.531,
                 3.534,
             ],
-            np.repeat(3.527, 6),
+            np.repeat(3.538, 6),
         ),
         np.append(
             [
@@ -2510,6 +2563,24 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
         np.append(
             [4.949, 5.145, 5.260, 5.334, 5.383, 5.416, 5.439, 5.454, 5.464, 5.470],
             np.repeat(5.472, 25),
+        ),
+        np.append(
+            [
+                4.745,
+                4.939,
+                5.056,
+                5.134,
+                5.189,
+                5.227,
+                5.256,
+                5.276,
+                5.291,
+                5.302,
+                5.309,
+                5.313,
+                5.316,
+            ],
+            np.repeat(5.317, 22),
         ),
         np.append(
             [
@@ -3031,33 +3102,11 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
             ]
         ),
     ]
-    args_arr = np.array(args)
-    mean_data = np.mean(args_arr, axis=1)
-    grand_mean = np.mean(args_arr)
-    ssb = np.sum(len_data * np.power(mean_data - grand_mean, 2))
-    sst = np.sum(np.power(args_arr - grand_mean, 2))
-    msw = (sst - ssb) / df
-    se = sqrt(msw * 2 / n)
-    all_sig_diffs = []
-    for idx, val in enumerate(big_to_small):
-        other_vals = small_to_big[: -(idx + 1)]
-        val_rank = rank[-(idx + 1)]
-        other_val_rank = rank[: -(idx + 1)]
-        if len(other_vals) == 0:
-            break
-        if alpha == 0.10:
-            q = np.array(q_10, dtype=object)[index][np.arange(col - idx + 1)]
-        elif alpha == 0.05:
-            q = np.array(q_05, dtype=object)[index][np.arange(col - idx + 1)]
-        elif alpha == 0.01:
-            q = np.array(q_01, dtype=object)[index][np.arange(col - idx + 1)]
-        else:
-            q = np.array(q_10, dtype=object)[index][np.arange(col - idx + 1)]
-        r = se * q
-        combinations = [(val_rank, o_val_rank) for o_val_rank in other_val_rank]
-        diffs = val - other_vals
-        all_sig_diffs.append(np.array(combinations)[diffs > r])
-    return list(chain(*all_sig_diffs))
+    if alpha == 0.01:
+        return np.asarray(q_01)
+    if alpha == 0.05:
+        return np.asarray(q_05)
+    return np.asarray(q_10)
 
 
 def tukey_range_test(*args: Sequence[float] | np.ndarray) -> list[list[object]]:
