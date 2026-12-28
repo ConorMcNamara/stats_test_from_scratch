@@ -1,8 +1,13 @@
+from collections.abc import Callable
+
 import numpy as np
 import pytest
+from scipy.special import stdtrit
+from scipy.stats import studentized_range
 from statsmodels.stats.libqsturng import psturng
 from statsmodels.stats.multicomp import pairwise_tukeyhsd
 
+from StatsTest import post_hoc_tests
 from StatsTest.post_hoc_tests import duncan_multiple_range_test, dunnett_test, tukey_range_test
 
 
@@ -21,6 +26,63 @@ class TestPostHocTest:
         p_vals = psturng(np.abs(model.meandiffs / model.std_pairs), len(model.groupsunique), model.df_total)
         for i in range(3):
             assert pytest.approx(p_vals[i]) == results[i][2]
+
+    @pytest.mark.parametrize("alpha", [0.01, 0.05, 0.10])
+    def test_critical_table_dimensions(self, alpha: float) -> None:
+        dunnett = post_hoc_tests._dunnett_critical_values(alpha)
+        duncan = post_hoc_tests._duncan_critical_values(alpha)
+        assert dunnett.shape == (26, 20)
+        assert duncan.shape == (25, 35)
+        for table in (dunnett, duncan):
+            assert np.all(np.isfinite(table))
+            assert np.all(np.diff(table, axis=1) >= 0)
+
+        # The first column reduces to a two-sided t critical value. Check every
+        # row label, allowing for the precision of the printed tables.
+        dfs = [*range(1, 21), 30, 40, 60]
+        duncan_t = stdtrit([*dfs, 120, np.inf], 1 - alpha / 2)
+        dunnett_t = stdtrit([*dfs, 80, 120, np.inf], 1 - alpha / 2)
+        np.testing.assert_allclose(duncan[:, 0], np.sqrt(2) * duncan_t, rtol=5e-4)
+        np.testing.assert_allclose(dunnett[:, 0], dunnett_t, atol=5e-4)
+
+    def test_critical_table_alignment(self) -> None:
+        # Check inside each shifted row, not just the last column.
+        dunnett = post_hoc_tests._dunnett_critical_values(0.01)
+        assert dunnett[0, 6] == 125.967
+        assert dunnett[0, -1] == 153.476
+        assert dunnett[23, 0] == 2.639  # 80 degrees of freedom
+        assert post_hoc_tests._dunnett_critical_values(0.05)[0, 2] == 20.034
+        duncan = post_hoc_tests._duncan_critical_values(0.01)
+        assert duncan[7, 0] == 4.745  # 8 degrees of freedom
+        assert duncan[7, -1] == 5.317
+
+    def test_duncan_low_df_ranges(self) -> None:
+        table = post_hoc_tests._duncan_critical_values(0.10)
+        ranges = np.arange(2, 6)
+        quantile: Callable[[np.ndarray, np.ndarray, int], np.ndarray] = studentized_range.ppf
+        for df in (3, 4):
+            expected = quantile(0.9 ** (ranges - 1), ranges, df)
+            np.testing.assert_allclose(table[df - 1, :4], np.maximum.accumulate(expected), atol=5e-4)
+
+    @pytest.mark.parametrize("alpha", [np.float32(0.05), np.array(0.05)])
+    def test_numpy_alpha(self, alpha: float) -> None:
+        group = np.arange(3)
+        np.testing.assert_array_equal(dunnett_test(group, alpha, group, group + 10), [False, True])
+        np.testing.assert_array_equal(duncan_multiple_range_test(alpha, group, group + 10), [[1, 0]])
+
+    def test_dunnett_nineteen_treatments(self) -> None:
+        # With unit standard error, 3.205 is between the 19- and 20-treatment cutoffs.
+        control = np.array([-1.0, 1.0]) / np.sqrt(2)
+        groups = [control + 3.205] * 19
+        assert np.all(dunnett_test(control, 0.05, *groups))
+
+    def test_dunnett_large_df(self) -> None:
+        group = np.arange(42)
+        np.testing.assert_array_equal(dunnett_test(group, 0.01, group, group + 100), [False, True])
+
+    def test_duncan_large_df(self) -> None:
+        group = np.arange(62)
+        np.testing.assert_array_equal(duncan_multiple_range_test(0.01, group, group + 100), [[1, 0]])
 
     # Dunnett Test
 
