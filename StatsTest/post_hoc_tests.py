@@ -1855,7 +1855,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
     ssb = np.sum(len_data * np.power(mean_data - grand_mean, 2))
     sst = np.sum(np.power(args_arr - grand_mean, 2))
     msw = (sst - ssb) / df
-    se = sqrt(msw * 2 / n)
+    se = sqrt(msw / n)
     all_sig_diffs = []
     for idx, val in enumerate(big_to_small):
         other_vals = small_to_big[: -(idx + 1)]
@@ -1863,7 +1863,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
         other_val_rank = rank[: -(idx + 1)]
         if len(other_vals) == 0:
             break
-        q = critical_values[np.arange(col - idx + 1)]
+        q = critical_values[np.arange(col - idx + 1)][::-1]
         r = se * q
         combinations = [(val_rank, o_val_rank) for o_val_rank in other_val_rank]
         diffs = val - other_vals
