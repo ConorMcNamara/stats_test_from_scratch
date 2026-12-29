@@ -1,5 +1,6 @@
 """Post-hoc statistical tests."""
 
+from bisect import bisect_right
 from collections.abc import Sequence
 from itertools import chain
 from math import sqrt
@@ -10,13 +11,22 @@ from statsmodels.stats.libqsturng import psturng
 from StatsTest.multi_group_tests import one_way_f_test
 from StatsTest.utils import _sse
 
+# The final row of each table is for infinite df. Finite samples use at most 120.
+_DUNNETT_DF = (*range(1, 21), 30, 40, 60, 80, 120)
+_DUNCAN_DF = (*range(1, 21), 30, 40, 60, 120)
+
+
+def _critical_value_row(df: int, row_dfs: tuple[int, ...]) -> int:
+    """Round residual degrees of freedom down to keep the critical value conservative."""
+    if df < 1:
+        raise ValueError("At least one residual degree of freedom is required")
+    return bisect_right(row_dfs, df) - 1
+
 
 def dunnett_test(
     control: Sequence[float] | np.ndarray, alpha: float = 0.05, *args: Sequence[float] | np.ndarray
 ) -> np.ndarray:
-    """Not found in either scipy or statsmodels.
-
-    This test is used to compare the means of several groups to a control and determine which groups are significant
+    """Compare treatment means with a control using Dunnett's two-sided test.
 
     Parameters
     ----------
@@ -25,19 +35,34 @@ def dunnett_test(
     alpha : float, {0.01, 0.05, 0.10}, default=0.05
         Our alpha level for determining level of significant difference
     args : list or numpy arrays
-        List or numpy arrays, where each array corresponds to data for a treatment group
+        Data for 2 to 20 treatment groups, excluding the control.
 
     Returns
     -------
-    A list of booleans, with each bool corresponding to whether the treatment group is a significant pair with the control group
+    numpy.ndarray
+        One boolean per treatment indicating a significant difference from the control.
+
+    Raises
+    ------
+    ValueError
+        If there are more than 20 treatments, the residual degrees of freedom
+        are nonpositive, or the alpha level is unsupported.
+
+    Notes
+    -----
+    Round the residual degrees of freedom down to the nearest table row for
+    the critical value lookup. The largest finite row is 120.
     """
     k = len(args) + 1
     if k <= 2:
         raise AttributeError("Cannot run Dunnett Test with less than two groups")
+    if len(args) > 20:
+        raise ValueError("Dunnett's test supports at most 20 treatment groups")
     if alpha not in [0.01, 0.05, 0.10]:
         raise ValueError("Alpha level not currently supported")
     n = len(control)
     df = k * (n - 1)
+    index = _critical_value_row(df, _DUNNETT_DF)
     len_data = np.append(n, [len(arg) for arg in args])
     mean_data = np.append(np.mean(control), np.mean(args, axis=1))  # type: ignore[call-overload]
     all_data = np.append(control, args)  # type: ignore[arg-type]
@@ -46,21 +71,7 @@ def dunnett_test(
     sst = np.sum(np.power(all_data - grand_mean, 2))
     msw = (sst - ssb) / df
     se = sqrt(msw * 2 / n)
-    if df <= 20:
-        index = df - 1
-    elif 20 < df <= 30:
-        index = 20
-    elif 30 < df <= 40:
-        index = 21
-    elif 40 < df <= 60:
-        index = 22
-    elif 60 < df <= 80:
-        index = 23
-    elif 80 < df <= 120:
-        index = 24
-    else:
-        index = 25
-    col = min(k - 2, 19)
+    col = len(args) - 1
     t = _dunnett_critical_values(alpha)[index, col]
     a = t * se
     group_diffs = np.abs(np.mean(args, axis=1) - np.mean(control)) > a  # type: ignore[call-overload]
@@ -1817,6 +1828,11 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
     -------
     A list of tuples, with each tuple corresponding to a group that was found to be significantly different in means to
     the other.
+
+    Notes
+    -----
+    Round the residual degrees of freedom down to the nearest table row for
+    the critical value lookup. The largest finite row is 120.
     """
     k = len(args)
     if k <= 1:
@@ -1824,24 +1840,13 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
     if alpha not in [0.01, 0.05, 0.10]:
         raise ValueError("Alpha level not currently supported")
     len_data = [len(arg) for arg in args]
-    n = np.max(len_data)
+    n = max(len_data)
     df = k * (n - 1)
+    index = _critical_value_row(df, _DUNCAN_DF)
     means = np.mean(args, axis=1)  # type: ignore[call-overload]
     rank = np.argsort(means)
     big_to_small = means[rank[::-1]]
     small_to_big = means[rank]
-    if df <= 20:
-        index = df - 1
-    elif 20 < df <= 30:
-        index = 20
-    elif 30 < df <= 40:
-        index = 21
-    elif 40 < df <= 60:
-        index = 22
-    elif 60 < df <= 120:
-        index = 23
-    else:
-        index = 24
     if k <= 20:
         col = k - 2
     elif 20 < k <= 40:

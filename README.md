@@ -186,7 +186,7 @@ print(f"U-statistic: {u_stat:.3f}, p-value: {p_value:.3f}")
 | Cochran's Q Test | ✅ Statsmodels (`cochrans_q`) | Binary outcomes across treatments |
 | Jonckheere Trend Test | ❌ Not available | Test ordered alternatives |
 | Mood Median Test | ✅ SciPy (`median_test`) | Test equality of medians |
-| Dunnett Test | ❌ Not available | Compare treatments to control |
+| Dunnett Test | ✅ SciPy (`dunnett`) | Compare 2–20 treatment groups with a control |
 | Duncan's Test | ❌ Not available | Multiple range test |
 
 ### Proportion Tests (4 tests)
