@@ -114,6 +114,29 @@ class TestPostHocTest:
 
     # Duncan's New Multi-Range Test
 
+    @pytest.mark.parametrize("k", [20, 21, 22, 40, 41, 50, 99, 100])
+    def test_duncan_large_group_counts(self, k: int) -> None:
+        groups = [np.arange(5.0) + 100 * i for i in range(k)]
+        pairs = duncan_multiple_range_test(0.05, *groups)
+        assert len(pairs) == k * (k - 1) // 2
+
+    @pytest.mark.parametrize(
+        ("column", "first", "last"), [(0, 2, 2), (18, 20, 20), (19, 21, 22), (28, 39, 40), (29, 41, 50), (34, 91, 100)]
+    )
+    def test_duncan_range_columns(self, monkeypatch: pytest.MonkeyPatch, column: int, first: int, last: int) -> None:
+        # Only comparisons that use the selected column can be significant.
+        table = np.full((25, 35), np.inf)
+        table[:, column] = 0
+        monkeypatch.setattr(post_hoc_tests, "_duncan_critical_values", lambda alpha: table)
+        groups = [np.arange(5.0) + i for i in range(100)]
+        pairs = duncan_multiple_range_test(0.05, *groups)
+        expected = {(hi, lo) for hi in range(100) for lo in range(hi) if first <= hi - lo + 1 <= last}
+        assert {tuple(pair) for pair in pairs} == expected
+
+    def test_duncan_too_many_groups(self) -> None:
+        with pytest.raises(ValueError, match="100 groups"):
+            duncan_multiple_range_test(0.05, *([np.arange(5.0)] * 101))
+
     def test_duncanMultiRangeTest_kLessTwo_Error(self) -> None:
         d1 = [10, 20, 30]
         with pytest.raises(AttributeError, match="Cannot run Duncan Multi-Range Test with less than two groups"):

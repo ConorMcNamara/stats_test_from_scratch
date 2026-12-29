@@ -1801,10 +1801,14 @@ def _dunnett_critical_values(alpha: float) -> np.ndarray:
     return np.asarray(q_10)
 
 
+_DUNCAN_RANGES = (*range(2, 21), *range(22, 41, 2), *range(50, 101, 10))
+
+
 def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.ndarray) -> list[tuple[float, ...]]:
     """Not found in either scipy or statsmodels.
 
-    This test is used to compare the means of several groups and determine which groups are significant
+    This test compares the means of up to 100 groups. Ranges between table
+    columns use the next larger tabulated range.
 
     Parameters
     ----------
@@ -1821,6 +1825,8 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
     k = len(args)
     if k <= 1:
         raise AttributeError("Cannot run Duncan Multi-Range Test with less than two groups")
+    if k > _DUNCAN_RANGES[-1]:
+        raise ValueError("Duncan Multi-Range Test supports at most 100 groups")
     if alpha not in [0.01, 0.05, 0.10]:
         raise ValueError("Alpha level not currently supported")
     len_data = [len(arg) for arg in args]
@@ -1843,12 +1849,13 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
     else:
         index = 24
     if k <= 20:
-        col = k - 2
-    elif 20 < k <= 40:
-        col = (k // 2) + 8
+        columns = np.arange(k - 1)
     else:
-        col = (k // 10) + 24
-    critical_values = _duncan_critical_values(alpha)[index]
+        # Expand the sparse table to one critical value for every span of 2 through k means.
+        spans = np.arange(2, k + 1)
+        columns = np.searchsorted(_DUNCAN_RANGES, spans)
+    critical_values = _duncan_critical_values(alpha)[index, columns]
+    col = k - 2
     args_arr = np.array(args)
     mean_data = np.mean(args_arr, axis=1)
     grand_mean = np.mean(args_arr)
@@ -1863,7 +1870,7 @@ def duncan_multiple_range_test(alpha: float = 0.05, *args: Sequence[float] | np.
         other_val_rank = rank[: -(idx + 1)]
         if len(other_vals) == 0:
             break
-        q = critical_values[np.arange(col - idx + 1)]
+        q = critical_values[np.arange(col - idx + 1)][::-1]
         r = se * q
         combinations = [(val_rank, o_val_rank) for o_val_rank in other_val_rank]
         diffs = val - other_vals
