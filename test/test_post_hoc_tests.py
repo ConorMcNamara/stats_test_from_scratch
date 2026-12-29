@@ -76,6 +76,48 @@ class TestPostHocTest:
         groups = [control + 3.205] * 19
         assert np.all(dunnett_test(control, 0.05, *groups))
 
+    def test_dunnett_treatment_limit(self) -> None:
+        control = np.array([-1.0, 1.0]) / np.sqrt(2)
+        # With 20 treatments and a control, df = 21. The df = 20 cutoff is 3.215.
+        assert not np.any(dunnett_test(control, 0.05, *[control + 3.205] * 20))
+
+    def test_dunnett_too_many_treatments(self) -> None:
+        control = [0, 1]
+        with pytest.raises(ValueError, match="at most 20 treatment"):
+            dunnett_test(control, 0.05, *[control] * 21)
+
+    def test_no_residual_degrees_of_freedom(self) -> None:
+        with pytest.raises(ValueError, match="residual degree of freedom"):
+            dunnett_test([0], 0.05, [1], [2])
+        with pytest.raises(ValueError, match="residual degree of freedom"):
+            duncan_multiple_range_test(0.05, [0], [1])
+
+    @pytest.mark.parametrize(
+        ("n", "statistic", "significant"),
+        [
+            (8, 2.35, False),  # df = 21 uses 2.379 (df = 20). The next cutoff is 2.321.
+            (11, 2.35, True),  # df = 30 exactly
+            (28, 2.245, False),  # df = 81: Dunnett has a row at 80
+            (42, 2.225, False),  # df = 123 uses the last finite row at 120
+        ],
+    )
+    def test_dunnett_df_cutoff(self, n: int, statistic: float, significant: bool) -> None:
+        control = np.arange(n)
+        se = np.sqrt(2 * np.var(control, ddof=1) / n)
+        result = dunnett_test(control, 0.05, control, control + statistic * se)
+        np.testing.assert_array_equal(result, [False, significant])
+
+    @pytest.mark.parametrize(("n", "row_df"), [(12, 20), (16, 30), (41, 60), (61, 120), (62, 120)])
+    def test_duncan_df_cutoff(self, monkeypatch: pytest.MonkeyPatch, n: int, row_df: int) -> None:
+        # Isolate the row choice from the standard error calculation. Only the
+        # expected row prevents rejection. Duncan has no row at df = 80.
+        dfs = [*range(1, 21), 30, 40, 60, 120, np.inf]
+        table = np.zeros((len(dfs), 1))
+        table[dfs.index(row_df), 0] = np.inf
+        monkeypatch.setattr(post_hoc_tests, "_duncan_critical_values", lambda alpha: table)
+        group = np.arange(n)
+        assert duncan_multiple_range_test(0.05, group, group + 1) == []
+
     def test_dunnett_large_df(self) -> None:
         group = np.arange(42)
         np.testing.assert_array_equal(dunnett_test(group, 0.01, group, group + 100), [False, True])
