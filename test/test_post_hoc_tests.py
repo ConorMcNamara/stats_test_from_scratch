@@ -145,10 +145,48 @@ class TestPostHocTest:
                 np.array([3, 0]),
                 np.array([3, 4]),
                 np.array([3, 1]),
+                np.array([3, 2]),
                 np.array([2, 0]),
                 np.array([2, 4]),
                 np.array([1, 0]),
+                np.array([1, 4]),
             ],
+        )
+
+    def test_duncan_standard_error_scale(self) -> None:
+        # Each group has mean 0 and sum of squares 20 (n = 5), so msw = 5 and se = sqrt(msw / n) = 1.
+        # At df = 8 and alpha = 0.05, R_2 = r_2 = 3.261 (vs. ~4.612 with an extra sqrt(2) factor).
+        base = np.array([-3.0, -1.0, 0.0, 1.0, 3.0])
+        assert duncan_multiple_range_test(0.05, base, base + 3.25) == []
+        np.testing.assert_array_equal(duncan_multiple_range_test(0.05, base, base + 3.27), [[1, 0]])
+
+    def test_duncan_range_critical_value_order(self) -> None:
+        # With k = 3 and n = 5 (df = 12, se = 1.0) at alpha = 0.05: R_2 = 3.082 and R_3 = 3.225.
+        base = np.array([-3.0, -1.0, 0.0, 1.0, 3.0])
+
+        # Widest span (3.15) lies between R_2 and R_3: compared against R_3, so not significant.
+        assert duncan_multiple_range_test(0.05, base + 1.5, base + 3.15, base) == []
+
+        # Adjacent spans (3.15) lie between R_2 and R_3 while the widest span (6.30) exceeds R_3:
+        # adjacent gaps are compared against R_2, so all three pairs are significant.
+        np.testing.assert_array_equal(
+            duncan_multiple_range_test(0.05, base + 3.15, base, base + 6.30),
+            [[2, 1], [2, 0], [0, 1]],
+        )
+
+    def test_duncan_montgomery_cotton_example(self) -> None:
+        # Published worked example: Montgomery, Design and Analysis of Experiments (cotton weight percent).
+        # df = 20, msw = 8.06, se = sqrt(8.06 / 5) ~= 1.2696; at alpha = 0.05:
+        # R_2 ~= 3.745, R_3 ~= 3.932, R_4 ~= 4.050, R_5 ~= 4.133.
+        # Means: [9.8, 15.4, 17.6, 21.6, 10.8]; all pairs differ except (2, 1) and (4, 0).
+        cotton_15 = [7, 7, 15, 11, 9]
+        cotton_20 = [12, 17, 12, 18, 18]
+        cotton_25 = [14, 18, 18, 19, 19]
+        cotton_30 = [19, 25, 22, 19, 23]
+        cotton_35 = [7, 10, 11, 15, 11]
+        np.testing.assert_array_equal(
+            duncan_multiple_range_test(0.05, cotton_15, cotton_20, cotton_25, cotton_30, cotton_35),
+            [[3, 0], [3, 4], [3, 1], [3, 2], [2, 0], [2, 4], [1, 0], [1, 4]],
         )
 
 
